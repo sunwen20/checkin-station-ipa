@@ -1,0 +1,38 @@
+name: CheckInStation
+options:
+  bundleIdPrefix: com.local
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+targets:
+  CheckInStation:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: 签到台
+        CFBundleShortVersionString: "1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        LSApplicationQueriesSchemes:
+          - openapp.jdmobile
+          - bilibili
+          - ithome
+          - thunder
+          - snssdk1128
+          - bydauto
+          - wps
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.checkinstation
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        SWIFT_VERSION: "5.0"
+        ENABLE_BITCODE: "NO"

@@ -1,0 +1,56 @@
+name: build-ipa
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install xcodegen
+        run: brew install xcodegen
+
+      - name: generate project
+        run: xcodegen generate
+
+      - name: build
+        run: |
+          xcodebuild \
+            -project CheckInStation.xcodeproj \
+            -scheme CheckInStation \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: make ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/CheckInStation.app out/Payload/
+          cd out
+          zip -r CheckInStation.ipa Payload
+          ls -lh CheckInStation.ipa
+
+      - name: upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CheckInStation-ipa
+          path: out/CheckInStation.ipa
+
+      - name: release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: CheckInStation ipa ${{ github.run_number }}
+          files: out/CheckInStation.ipa
