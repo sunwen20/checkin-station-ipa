@@ -10,12 +10,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-13, macos-14, macos-15]
-    runs-on: ${{ matrix.os }}
-    continue-on-error: true
+    runs-on: macos-15
     steps:
       - name: checkout
         uses: actions/checkout@v4
@@ -50,7 +45,7 @@ jobs:
       - name: upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CheckInStation-ipa-${{ matrix.os }}
+          name: CheckInStation-ipa
           path: out/CheckInStation.ipa
 
       - name: release
