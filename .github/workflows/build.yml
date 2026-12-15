@@ -15,15 +15,17 @@ jobs:
       - name: 取代码
         uses: actions/checkout@v4
 
-      - name: 生成图标
+      - name: 生成图标（拉不到就跳过）
         run: |
-          set -e
-          curl -fsSL -o /tmp/icon_src.png "https://aka.doubaocdn.com/s/zFmExUxURi"
-          sips -s format jpeg /tmp/icon_src.png --out /tmp/icon.jpg
-          D=Sources/Assets.xcassets/AppIcon.appiconset
-          mkdir -p "$D"
-          sips -s format png --resampleHeightWidth 1024 1024 /tmp/icon.jpg --out "$D/Icon.png"
-          cat > "$D/Contents.json" <<'JSON'
+          curl -fsSL --http1.1 --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 15 \
+            -o /tmp/icon_src.png "https://aka.doubaocdn.com/s/zFmExUxURi" || echo "图标拉不到，继续无图标编译"
+          if [ -s /tmp/icon_src.png ]; then
+            sips -s format jpeg /tmp/icon_src.png --out /tmp/icon.jpg >/dev/null 2>&1 || true
+            D=Sources/Assets.xcassets/AppIcon.appiconset
+            mkdir -p "$D"
+            sips -s format png --resampleHeightWidth 1024 1024 /tmp/icon.jpg --out "$D/Icon.png" >/dev/null 2>&1 || true
+            if [ -s "$D/Icon.png" ]; then
+              cat > "$D/Contents.json" <<'JSON'
           {
             "images" : [
               {
@@ -33,14 +35,20 @@ jobs:
                 "size" : "1024x1024"
               }
             ],
-            "info" : {
-              "author" : "xcode",
-              "version" : 1
-            }
+            "info" : { "author" : "xcode", "version" : 1 }
           }
           JSON
-          printf '{"info":{"author":"xcode","version":1}}' > Sources/Assets.xcassets/Contents.json
-          ls -l "$D"
+              printf '{"info":{"author":"xcode","version":1}}' > Sources/Assets.xcassets/Contents.json
+              echo "icon ok"
+            else
+              rm -rf Sources/Assets.xcassets
+              echo "icon convert failed"
+            fi
+          else
+            rm -rf Sources/Assets.xcassets
+            echo "no icon"
+          fi
+          ls -la Sources/Assets.xcassets 2>/dev/null || true
 
       - name: 装 XcodeGen
         run: brew install xcodegen
@@ -50,6 +58,10 @@ jobs:
 
       - name: 编译（不签名）
         run: |
+          EXTRA=""
+          if [ -f Sources/Assets.xcassets/AppIcon.appiconset/Icon.png ]; then
+            EXTRA="ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon"
+          fi
           xcodebuild \
             -project CheckInStation.xcodeproj \
             -scheme CheckInStation \
@@ -59,14 +71,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
+            $EXTRA \
             build
 
       - name: 打成 ipa
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/CheckInStation.app out/Payload/
-          ls -R out/Payload | head -40
+          ls -l out/Payload/CheckInStation.app | head -20
           cd out
           zip -r CheckInStation.ipa Payload
           ls -lh CheckInStation.ipa
@@ -81,8 +93,8 @@ jobs:
       - name: 发 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.${{ github.run_number }}
-          name: 签到台 v1.1.${{ github.run_number }}
+          tag_name: v1.3.${{ github.run_number }}
+          name: 签到台 v1.3.${{ github.run_number }}
           files: out/CheckInStation.ipa
           body: |
-            签到台 iOS 版，用 TrollStore 安装。这一版带上了应用图标。
+            签到台 iOS 版，用 TrollStore 安装。v1.3：按 bundle id 直接启动已安装 App。
