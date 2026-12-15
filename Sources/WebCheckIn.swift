@@ -5,8 +5,9 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
     let webView: WKWebView
     private var site: Site?
     private var onFinish: ((CheckState, String) -> Void)?
-    private var started = false
+    private var didStart = false
     private var clickTried = 0
+    private var reported = false
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -20,8 +21,9 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
     func start(site: Site, onFinish: @escaping (CheckState, String) -> Void) {
         self.site = site
         self.onFinish = onFinish
-        self.started = false
+        self.didStart = false
         self.clickTried = 0
+        self.reported = false
         guard let s = site.url, let url = URL(string: s) else {
             onFinish(.fail, "地址配置错了")
             return
@@ -30,11 +32,25 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard !started else { return }
-        started = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+        guard !didStart else { return }
+        didStart = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             self?.probe()
         }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        finish(.fail, "网页打不开：" + error.localizedDescription)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        finish(.fail, "网页打不开：" + error.localizedDescription)
+    }
+
+    private func finish(_ state: CheckState, _ msg: String) {
+        guard !reported else { return }
+        reported = true
+        onFinish?(state, msg)
     }
 
     private func bodyText(_ completion: @escaping (String) -> Void) {
@@ -43,10 +59,19 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
         }
     }
 
+    private func matchSuccess(_ text: String) -> String? {
+        let marks = site?.success ?? ["签到成功"]
+        return marks.first(where: { text.contains($0) })
+    }
+
     private func probe() {
         bodyText { text in
+            if let hit = self.matchSuccess(text) {
+                self.finish(.ok, "已经是签到状态（" + hit + "）")
+                return
+            }
             if text.contains("请先登录") || text.contains("请登录") || text.contains("登录后") {
-                self.onFinish?(.waitLogin, "在这个页面里登录一次 WPS，登录完会自动继续")
+                self.onFinish?(.waitLogin, "在页面里登录一次，登录完自动继续")
                 self.pollLogin()
                 return
             }
@@ -56,7 +81,7 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
 
     private func pollLogin() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, !self.reported else { return }
             self.bodyText { text in
                 if text.contains("请先登录") || text.contains("请登录") {
                     self.pollLogin()
@@ -68,7 +93,7 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
     }
 
     private func tryClick() {
-        let kws = (site?.keywords ?? ["签到"]).map { "\"\($0)\"" }.joined(separator: ",")
+        let kws = (site?.keywords ?? ["签到"]).map { "\"" + $0 + "\"" }.joined(separator: ",")
         let js = """
         (function(){
           var kws = [\(kws)];
@@ -98,7 +123,9 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
             if error != nil || r == "notfound" {
                 self.clickTried += 1
                 if self.clickTried < 3 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { self.tryClick() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                        if !self.reported { self.tryClick() }
+                    }
                 } else {
                     self.verify(clicked: false)
                 }
@@ -112,14 +139,12 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
 
     private func verify(clicked: Bool) {
         bodyText { text in
-            let marks = self.site?.success ?? ["签到成功"]
-            let hit = marks.first(where: { text.contains($0) })
-            if hit != nil {
-                self.onFinish?(.ok, "签到完成")
+            if let hit = self.matchSuccess(text) {
+                self.finish(.ok, "签到完成（" + hit + "）")
             } else if clicked {
-                self.onFinish?(.fail, "点过了，但没读到成功提示，看一眼页面")
+                self.finish(.fail, "点过了但没读到成功提示，看一眼页面")
             } else {
-                self.onFinish?(.fail, "没找到签到按钮，可能改版了")
+                self.finish(.fail, "没找到签到按钮，可能改版了")
             }
         }
     }
@@ -128,6 +153,7 @@ final class WebRunner: NSObject, ObservableObject, WKNavigationDelegate {
 struct WebSheet: View {
     let site: Site
     let onResult: (CheckState, String) -> Void
+    let onClose: () -> Void
 
     @StateObject private var runner = WebRunner()
     @Environment(\.presentationMode) private var presentation
@@ -138,19 +164,26 @@ struct WebSheet: View {
                 .navigationTitle(site.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("关闭") {
+                            onClose()
+                            presentation.wrappedValue.dismiss()
+                        }
+                    }
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("关闭") { presentation.wrappedValue.dismiss() }
+                        Button("用 Safari") {
+                            if let s = site.url, let u = URL(string: s) {
+                                UIApplication.shared.open(u)
+                            }
+                            onClose()
+                            presentation.wrappedValue.dismiss()
+                        }
                     }
                 }
         }
         .onAppear {
             runner.start(site: site) { state, msg in
                 onResult(state, msg)
-                if state == .ok {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                        presentation.wrappedValue.dismiss()
-                    }
-                }
             }
         }
     }
