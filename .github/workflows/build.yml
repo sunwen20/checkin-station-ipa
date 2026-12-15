@@ -12,16 +12,43 @@ jobs:
   build:
     runs-on: macos-15
     steps:
-      - name: checkout
+      - name: 取代码
         uses: actions/checkout@v4
 
-      - name: install xcodegen
+      - name: 生成图标
+        run: |
+          set -e
+          curl -fsSL -o /tmp/icon_src.png "https://aka.doubaocdn.com/s/zFmExUxURi"
+          sips -s format jpeg /tmp/icon_src.png --out /tmp/icon.jpg
+          D=Sources/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$D"
+          sips -s format png --resampleHeightWidth 1024 1024 /tmp/icon.jpg --out "$D/Icon.png"
+          cat > "$D/Contents.json" <<'JSON'
+          {
+            "images" : [
+              {
+                "filename" : "Icon.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          JSON
+          printf '{"info":{"author":"xcode","version":1}}' > Sources/Assets.xcassets/Contents.json
+          ls -l "$D"
+
+      - name: 装 XcodeGen
         run: brew install xcodegen
 
-      - name: generate project
+      - name: 生成工程
         run: xcodegen generate
 
-      - name: build
+      - name: 编译（不签名）
         run: |
           xcodebuild \
             -project CheckInStation.xcodeproj \
@@ -32,25 +59,30 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
+            ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon \
             build
 
-      - name: make ipa
+      - name: 打成 ipa
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/CheckInStation.app out/Payload/
+          ls -R out/Payload | head -40
           cd out
           zip -r CheckInStation.ipa Payload
           ls -lh CheckInStation.ipa
 
-      - name: upload artifact
+      - name: 上传 ipa
         uses: actions/upload-artifact@v4
         with:
           name: CheckInStation-ipa
           path: out/CheckInStation.ipa
+          retention-days: 7
 
-      - name: release
+      - name: 发 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: CheckInStation ipa ${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: 签到台 v1.1.${{ github.run_number }}
           files: out/CheckInStation.ipa
+          body: |
+            签到台 iOS 版，用 TrollStore 安装。这一版带上了应用图标。
