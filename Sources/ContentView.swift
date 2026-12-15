@@ -26,7 +26,10 @@ struct ContentView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("绑定") { store.showPicker = true }
+                    Button("检测") {
+                        store.refreshDetect()
+                        store.showCheck = true
+                    }
                 }
             }
             .fullScreenCover(item: $store.webSite) { site in
@@ -34,8 +37,8 @@ struct ContentView: View {
                          onResult: { result, msg in store.webFinished(site, result, msg) },
                          onClose: { store.webClosed(site) })
             }
-            .sheet(isPresented: $store.showPicker) {
-                AppPickerView(store: store)
+            .sheet(isPresented: $store.showCheck) {
+                CheckView(store: store)
             }
             .alert(isPresented: Binding(get: { store.alertItem != nil },
                                         set: { if !$0 { store.alertItem = nil } })) {
@@ -52,7 +55,7 @@ struct ContentView: View {
             HStack {
                 Text("今天").font(.system(size: 13, weight: .medium)).foregroundColor(.secondary)
                 Spacer()
-                Text("v1.3").font(.system(size: 12)).foregroundColor(.secondary)
+                Text("v1.4").font(.system(size: 12)).foregroundColor(.secondary)
             }
             Text(store.lastAction)
                 .font(.system(size: 13))
@@ -108,7 +111,7 @@ struct SiteCard: View {
                     Text(store.state(site.id).label)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(store.state(site.id).color)
-                    Text(site.kind == .web ? "自动" : "打开")
+                    Text(site.kind == .web ? "自动" : (store.found[site.id] != nil ? "可跳" : "手动"))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
@@ -123,60 +126,43 @@ struct SiteCard: View {
     }
 }
 
-struct AppPickerView: View {
+struct CheckView: View {
     @ObservedObject var store: Store
     @Environment(\.presentationMode) private var presentation
-    @State private var apps: [InstalledApp] = []
-    @State private var loaded = false
-    @State private var chosen: InstalledApp? = nil
 
     var body: some View {
         NavigationView {
-            Group {
-                if let c = chosen {
-                    List {
-                        Section(header: Text("把「" + c.name + "」绑到哪个站点？")) {
-                            ForEach(store.sites) { s in
-                                Button(s.name + "（" + s.sub + "）") {
-                                    store.bind(siteId: s.id, bundleId: c.id, name: c.name)
-                                    presentation.wrappedValue.dismiss()
-                                }
+            List {
+                Section(header: Text("哪些能一键跳过去")) {
+                    ForEach(store.sites) { s in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(s.name).font(.system(size: 15))
+                                Text(store.found[s.id] ?? "没找到可用链接")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.secondary)
                             }
-                        }
-                        Section {
-                            Button("返回，重新选 App") { chosen = nil }
-                        }
-                    }
-                } else {
-                    List {
-                        if apps.isEmpty {
-                            Text(loaded ? "读不到已安装 App 列表，系统版本可能不支持" : "正在读取…")
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                        }
-                        ForEach(apps) { a in
-                            Button(action: { chosen = a }) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(a.name).font(.system(size: 15))
-                                    Text(a.id).font(.system(size: 11)).foregroundColor(.secondary)
-                                }
+                            Spacer()
+                            if s.kind == .web {
+                                Text("自动").font(.system(size: 12)).foregroundColor(.green)
+                            } else if store.found[s.id] != nil {
+                                Text("可跳").font(.system(size: 12)).foregroundColor(.teal)
+                            } else {
+                                Text("需手动").font(.system(size: 12)).foregroundColor(.orange)
                             }
                         }
                     }
                 }
+                Section(footer: Text("显示“需手动”的 App 没向系统登记跳转链接，任何 App 都没法直接打开它，只能从桌面/资源库点。")) {
+                    Button("重新检测") { store.refreshDetect() }
+                }
             }
-            .navigationTitle(chosen == nil ? "选 App" : "选站点")
+            .navigationTitle("跳转检测")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("关闭") { presentation.wrappedValue.dismiss() }
                 }
-            }
-        }
-        .onAppear {
-            if !loaded {
-                apps = AppLauncher.installed()
-                loaded = true
             }
         }
     }
